@@ -33,7 +33,7 @@ Progress report: [`report/project_report.md`](report/project_report.md) · Naive
 |---|---|---|---|---|
 | R0: no retrieval | 16.3% | 24% | 4% | 20% |
 | R1: naive RAG (BM25) | *pending GPU run* | | | |
-| R1-dense | *pending GPU run* | | | |
+| R1-dense | **25.9%** | 15.6% | 37.8% | 24.4% |
 
 ## Planned runs
 

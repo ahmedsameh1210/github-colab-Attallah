@@ -68,6 +68,11 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
   - Comparison table R0 / R1 / R1-dense plus a bar chart (`figures/baselines_r0_r1.png`).
   - Error split per RAG run: **gold page missed** (→ better search) vs **gold page retrieved but wrong** (→ calculator / grader).
   - Code tested end to end on a 3-report subset with a stand-in LLM; real numbers come from the GPU run.
+  - **R1-dense result (135 test):** 25.9% correct (35), 17.8% wrong (24), 56.3% refused (76). By type: domain 0.156, **metrics 0.378**, novel 0.244. Test hit@5 = 33.3%.
+    - Gold page retrieved (45): 28 correct / 4 refused / 13 wrong.
+    - Gold page missed (90): 7 correct / 72 refused / 11 wrong.
+    - Takeaways: documents fix metrics (4% → 38%); hallucinations fall (90 → 24 wrong) as guesses become refusals; domain drops (27% → 16%) because grounding blocks general reasoning; retrieval is the bottleneck (62% correct when the page arrives).
+  - Note: R1-dense was first run under the name `R1` (first notebook version); its files were renamed to `R1_dense.*`. BM25 R1 is run separately.
 
 ## 2. The project
 
@@ -134,7 +139,7 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
 ## 8. Runs
 - **R0** no retrieval (**done**, 16.3%).
 - **R1** naive RAG, BM25 (**code ready**).
-- **R1-dense** (**code ready**).
+- **R1-dense** (**done**, 25.9%).
 - **R2** full agentic system.
 - **Ablations:** R3 no calculator · R4 no grader + rewrite · (if time: R5 no filters · R6 no hybrid · R7 no router).
 

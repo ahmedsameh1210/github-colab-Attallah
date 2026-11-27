@@ -68,4 +68,20 @@ This split shows which agentic component should help most, and it motivates each
 |---|---|---|---|---|---|
 | R0, no retrieval | 16.3% | 24% | 4% | 20% | 17.0% |
 | R1, naive (BM25) | _to fill_ | | | | |
-| R1-dense | _to fill_ | | | | |
+| R1-dense | **25.9%** | 15.6% | 37.8% | 24.4% | 56.3% |
+
+R0 domain accuracy is 26.7% in this re-grade (24.4% in the first grading of the same answers). The judge is not deterministic on borderline answers.
+
+### R1-dense: answers by retrieval outcome (135 test questions, test Recall@5 = 33.3%)
+
+| | correct | refused | wrong | total |
+|---|---|---|---|---|
+| gold page retrieved | 28 | 4 | 13 | 45 |
+| gold page missed | 7 | 72 | 11 | 90 |
+| total | 35 | 76 | 24 | 135 |
+
+**What this shows**
+- **Documents help most where memory fails:** metrics questions go from 4.4% (R0) to 37.8%. The model cannot remember exact figures but reads them correctly from the page.
+- **Hallucinations drop sharply:** wrong answers fall from 90 (R0) to 24. The "use only the context" rule turns guesses into honest refusals: 72 of the 90 retrieval misses are refusals.
+- **Domain questions drop** (26.7% → 15.6%). They need general financial reasoning, and the model now refuses when the chunks don't state the answer, even when it could reason from memory. Grounding has a cost.
+- **Retrieval is the bottleneck.** When a gold page is retrieved, 62% of answers are correct (28/45). For two thirds of questions the gold page never arrives, which motivates hybrid search, company/year filters and query rewriting in R2. The 13 "retrieved but wrong" answers motivate the calculator.
