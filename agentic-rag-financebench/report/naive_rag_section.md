@@ -64,24 +64,31 @@ This split shows which agentic component should help most, and it motivates each
 
 ## Results (135 test questions)
 
-| Run | Overall | Domain | Metrics | Novel | Refused |
+| Run | Overall | Domain | Metrics | Novel | Wrong | Refused | Gold page in top 5 |
+|---|---|---|---|---|---|---|---|
+| R0, no retrieval | 16.3% | 26.7% | 4.4% | 17.8% | 90 | 17.0% | — |
+| R1, naive (BM25) | **13.3%** | 11.1% | 2.2% | **26.7%** | **15** | 75.6% | 14.1% (19) |
+| R1-dense | **25.9%** | 15.6% | **37.8%** | 24.4% | 24 | 56.3% | 33.3% (45) |
+
+R0's domain score is 26.7% in this table and 24.4% in the first grading of the same answers, because the judge is not deterministic on borderline answers. Grades are now stored once and reused.
+
+### Answers by retrieval outcome
+
+| | correct | refused | wrong | total | correct when page found |
 |---|---|---|---|---|---|
-| R0, no retrieval | 16.3% | 24% | 4% | 20% | 17.0% |
-| R1, naive (BM25) | _to fill_ | | | | |
-| R1-dense | **25.9%** | 15.6% | 37.8% | 24.4% | 56.3% |
+| **R1 (BM25)**: gold page retrieved | 13 | 1 | 5 | 19 | **68%** |
+| R1 (BM25): gold page missed | 5 | 101 | 10 | 116 | |
+| **R1-dense**: gold page retrieved | 28 | 4 | 13 | 45 | **62%** |
+| R1-dense: gold page missed | 7 | 72 | 11 | 90 | |
 
-R0 domain accuracy is 26.7% in this re-grade (24.4% in the first grading of the same answers). The judge is not deterministic on borderline answers.
+### What this shows
 
-### R1-dense: answers by retrieval outcome (135 test questions, test Recall@5 = 33.3%)
+1. **Naive RAG is worse than no retrieval** (13.3% vs 16.3%). BM25 finds a gold page for only 19 of 135 questions. With "use only the context", the model refuses most of the rest: 101 of 116 misses are refusals. Bad retrieval plus a grounding rule means the model refuses almost everything.
+2. **When the right page arrives, the model reads it well** (68% correct with BM25, 62% with dense). The accuracy gap between R1 and R1-dense comes almost entirely from retrieval, not from the LLM. Retrieval is the bottleneck, which is the case for the agentic retrieval steps: hybrid search, company/year filters and query rewriting.
+3. **The retrievers fail differently.**
+   - Dense wins on **metrics** (37.8% vs 2.2%): those questions use different words from the page ("capital expenditure" vs "purchases of property, plant and equipment"), and their pages are number-heavy tables.
+   - BM25 is slightly better on wordy **novel** questions (26.7% vs 24.4%).
 
-| | correct | refused | wrong | total |
-|---|---|---|---|---|
-| gold page retrieved | 28 | 4 | 13 | 45 |
-| gold page missed | 7 | 72 | 11 | 90 |
-| total | 35 | 76 | 24 | 135 |
-
-**What this shows**
-- **Documents help most where memory fails:** metrics questions go from 4.4% (R0) to 37.8%. The model cannot remember exact figures but reads them correctly from the page.
-- **Hallucinations drop sharply:** wrong answers fall from 90 (R0) to 24. The "use only the context" rule turns guesses into honest refusals: 72 of the 90 retrieval misses are refusals.
-- **Domain questions drop** (26.7% → 15.6%). They need general financial reasoning, and the model now refuses when the chunks don't state the answer, even when it could reason from memory. Grounding has a cost.
-- **Retrieval is the bottleneck.** When a gold page is retrieved, 62% of answers are correct (28/45). For two thirds of questions the gold page never arrives, which motivates hybrid search, company/year filters and query rewriting in R2. The 13 "retrieved but wrong" answers motivate the calculator.
+   Complementary strengths motivate **hybrid** (BM25 + dense) retrieval in R2.
+4. **Retrieval reduces hallucination.** Wrong answers fall from 90 (R0) to 15 (BM25) and 24 (dense). The grounding rule turns guesses into refusals. Without good retrieval, though, "honest" mostly means "I cannot answer".
+5. **Grounding costs domain questions** (26.7% R0 → 11–16% with RAG). These need general financial reasoning, and the model refuses when the chunks don't state the answer.

@@ -31,9 +31,11 @@ Progress report: [`report/project_report.md`](report/project_report.md) · Naive
 
 | Run | Overall | Domain-relevant | Metrics-generated | Novel-generated |
 |---|---|---|---|---|
-| R0: no retrieval | 16.3% | 24% | 4% | 20% |
-| R1: naive RAG (BM25) | *pending GPU run* | | | |
+| R0: no retrieval | 16.3% | 26.7% | 4.4% | 17.8% |
+| R1: naive RAG (BM25) | 13.3% | 11.1% | 2.2% | 26.7% |
 | R1-dense | **25.9%** | 15.6% | 37.8% | 24.4% |
+
+Naive RAG scores *below* no retrieval: BM25 finds a gold page for only 14% of test questions, and the model refuses when the context lacks the answer. When the right page is retrieved, both RAG runs answer 62–68% correctly, so the gap is retrieval. Details: [`report/naive_rag_section.md`](report/naive_rag_section.md).
 
 ## Planned runs
 

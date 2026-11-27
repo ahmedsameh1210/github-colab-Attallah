@@ -36,7 +36,7 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
   - Multi-page questions (35), all pages found: @1 0.0, @3 0.029, @5 0.057, @10 0.171.
   - Interpretation: retrieval is the main bottleneck. With TOP_K = 5 the LLM never sees the right page for about 2/3 of questions, which caps what R1 can score.
 
-### Notebook `03_baselines_R0_R1.ipynb` — code complete; R1 and R1-dense runs pending on GPU
+### Notebook `03_baselines_R0_R1.ipynb` — DONE
 - `call_llm` lives in `config.py` (returns text, prompt_tokens, completion_tokens, latency_s). Cache not added yet; planned before the agent notebook.
 - **Shared prompt (frozen, tuned on dev only).** `INSTRUCTIONS` is reused word for word by R0, R1 and R1-dense; the RAG runs add only the context block and "use only the context".
   > You are a financial analyst answering questions about a company's financial report. Rules: If a calculation is needed, show it in one line first. Then give the answer on a last line starting with "Final answer:". The final answer must be short: a number with units (e.g. USD 1,577 million or 12.5%), or one or two sentences for non-numeric questions. If you cannot answer, write exactly: Final answer: I cannot answer.
@@ -64,7 +64,7 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
   - `build_prompt_rag()`: shared `INSTRUCTIONS` + "use only the context" + 5 chunks labelled `[Source i: report, page p]` + the question (~2,000 tokens).
   - **`run(run_id, config_name, search)`:** the R0 loop as one reusable function (`search=None` → R0). It logs the 5 retrieved `(report, page)` pairs and resumes after disconnects. It runs `R1` (BM25) and `R1_dense`, about 25 min each.
   - Log check: Recall@5 recomputed from the `retrieved` field must equal 0.133 / 0.32.
-  - `quick_grade()` on the 135 test questions → `runs/R1_grades_quick.csv`, `runs/R1_dense_grades_quick.csv`.
+  - `quick_grade()` on the 135 test questions → `runs/R1_bm25_grades_quick.csv`, `runs/R1_dense_grades_quick.csv`.
   - Comparison table R0 / R1 / R1-dense plus a bar chart (`figures/baselines_r0_r1.png`).
   - Error split per RAG run: **gold page missed** (→ better search) vs **gold page retrieved but wrong** (→ calculator / grader).
   - Code tested end to end on a 3-report subset with a stand-in LLM; real numbers come from the GPU run.
@@ -72,6 +72,10 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
     - Gold page retrieved (45): 28 correct / 4 refused / 13 wrong.
     - Gold page missed (90): 7 correct / 72 refused / 11 wrong.
     - Takeaways: documents fix metrics (4% → 38%); hallucinations fall (90 → 24 wrong) as guesses become refusals; domain drops (27% → 16%) because grounding blocks general reasoning; retrieval is the bottleneck (62% correct when the page arrives).
+  - **R1 naive (BM25) result (135 test):** 13.3% correct (18), 11.1% wrong (15), 75.6% refused (102). By type: domain 0.111, metrics 0.022, **novel 0.267**. Test hit@5 = 14.1% (19).
+    - Gold page retrieved (19): 13 correct / 1 refused / 5 wrong.
+    - Gold page missed (116): 5 correct / 101 refused / 10 wrong.
+    - Takeaways: naive RAG scores **below R0** (13.3% vs 16.3%) because bad retrieval plus the grounding rule makes the model refuse; when the page is found, both readers are similar (68% BM25, 62% dense), so the R1 / R1-dense gap is retrieval. BM25 is best on wordy novel questions, dense on metrics, which motivates hybrid search.
   - Note: R1-dense was first run under the name `R1` (first notebook version); a corrected copy is `runs/R1_dense.jsonl`. Naive BM25 R1 is logged as `runs/R1_bm25.jsonl`. Stored grades are reused, never re-graded (judge non-determinism).
 
 ## 2. The project
@@ -138,7 +142,7 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
 
 ## 8. Runs
 - **R0** no retrieval (**done**, 16.3%).
-- **R1** naive RAG, BM25 (**code ready**).
+- **R1** naive RAG, BM25 (**done**, 13.3%).
 - **R1-dense** (**done**, 25.9%).
 - **R2** full agentic system.
 - **Ablations:** R3 no calculator · R4 no grader + rewrite · (if time: R5 no filters · R6 no hybrid · R7 no router).
