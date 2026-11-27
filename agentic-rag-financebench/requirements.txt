@@ -1,0 +1,9 @@
+pandas
+numpy
+requests
+pymupdf
+langchain-text-splitters
+sentence-transformers
+faiss-cpu
+rank_bm25
+matplotlib

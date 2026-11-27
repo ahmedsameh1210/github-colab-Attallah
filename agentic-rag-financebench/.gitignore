@@ -1,0 +1,18 @@
+# Large / regenerated files (rebuilt by notebooks 01-02)
+pdfs/
+parsed/
+indexes/
+cache/
+*.index
+chunks.jsonl
+data/financebench_*.jsonl
+
+# Secrets
+.env
+*.key
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
