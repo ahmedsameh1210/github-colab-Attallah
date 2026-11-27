@@ -55,6 +55,7 @@ notebooks/           00 → 03, run in order
 data/                small derived files: dev/test split, recall tables, parsing check
 runs/                one JSONL log per run (one line per question) + quick grades
 report/              progress report + naive RAG write-up
+figures/             charts for the report
 ```
 
 Large files are **not** in the repo and are rebuilt by the notebooks: the PDFs and parsed pages (notebook 01), `chunks.jsonl` and `faiss.index` (notebook 02, ~100 MB together), and the LLM cache.

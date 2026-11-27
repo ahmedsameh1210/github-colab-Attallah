@@ -92,3 +92,13 @@ R0's domain score is 26.7% in this table and 24.4% in the first grading of the s
    Complementary strengths motivate **hybrid** (BM25 + dense) retrieval in R2.
 4. **Retrieval reduces hallucination.** Wrong answers fall from 90 (R0) to 15 (BM25) and 24 (dense). The grounding rule turns guesses into refusals. Without good retrieval, though, "honest" mostly means "I cannot answer".
 5. **Grounding costs domain questions** (26.7% R0 → 11–16% with RAG). These need general financial reasoning, and the model refuses when the chunks don't state the answer.
+
+### Cost per question (all 150 questions, one LLM call each)
+
+| Run | LLM calls | Mean latency | Mean tokens in / out |
+|---|---|---|---|
+| R0 | 1 | 6.40 s | 161 / 184 |
+| R1 (BM25) | 1 | 5.40 s | 2,227 / 83 |
+| R1-dense | 1 | 9.41 s | 2,432 / 137 |
+
+The RAG prompts are ~14× longer than R0's, but answers are shorter, because refusals are short. Recall@5 recomputed from the run logs matches the retrieval tests exactly (0.133 and 0.320), confirming each run used its intended retriever.
