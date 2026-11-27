@@ -48,9 +48,9 @@ The RAG runs add only one rule, "use only the context below", plus the 5 chunks,
 
 1. **`dense_search(question)`** embeds the question with the bge query prefix and returns the 5 closest chunks from FAISS. It returns the same format as `bm25_search`, so both retrievers plug into the same loop.
 2. **`build_prompt_rag(row, hits)`** builds the shared instructions + context rule + 5 labelled chunks + the question.
-3. **`run(run_id, config_name, search)`** is the R0 loop turned into one reusable function. `search=None` means no retrieval (R0); otherwise it retrieves, builds the prompt and makes one LLM call. It writes one JSON line per question to `runs/<run_id>.jsonl`, using the same log fields as R0 plus the 5 retrieved `(report, page)` pairs. It **resumes** after a Colab disconnect: questions already answered are skipped, and failed ones are retried.
+3. **`run(run_id, config_name, search)`** is the R0 loop turned into one reusable function. `search=None` means no retrieval (R0); otherwise it retrieves, builds the prompt and makes one LLM call. It writes one JSON line per question to `runs/<run_id>.jsonl` (`R1_bm25`, `R1_dense`), using the same log fields as R0 plus the 5 retrieved `(report, page)` pairs. It **resumes** after a Colab disconnect: questions already answered are skipped, and failed ones are retried.
 4. **Log check:** Recall@5 is recomputed from the `retrieved` field and must equal 0.133 (R1) and 0.32 (R1-dense). This proves each run used the intended retriever.
-5. **Quick grade** on the 135 test questions, with the same grader as R0: numbers are checked by Python first, then the gpt-oss-120b judge. Saved as `runs/R1_grades_quick.csv` and `runs/R1_dense_grades_quick.csv`.
+5. **Quick grade** on the 135 test questions, with the same grader as R0: numbers are checked by Python first, then the gpt-oss-120b judge. Saved as `runs/R1_bm25_grades_quick.csv` and `runs/R1_dense_grades_quick.csv`.
 6. **Comparison table** R0 / R1 / R1-dense (overall, by question type, refusals) and a bar chart, `figures/baselines_r0_r1.png`.
 
 ## How the errors are analysed

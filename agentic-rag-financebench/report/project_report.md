@@ -72,7 +72,7 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
     - Gold page retrieved (45): 28 correct / 4 refused / 13 wrong.
     - Gold page missed (90): 7 correct / 72 refused / 11 wrong.
     - Takeaways: documents fix metrics (4% → 38%); hallucinations fall (90 → 24 wrong) as guesses become refusals; domain drops (27% → 16%) because grounding blocks general reasoning; retrieval is the bottleneck (62% correct when the page arrives).
-  - Note: R1-dense was first run under the name `R1` (first notebook version); its files were renamed to `R1_dense.*`. BM25 R1 is run separately.
+  - Note: R1-dense was first run under the name `R1` (first notebook version); a corrected copy is `runs/R1_dense.jsonl`. Naive BM25 R1 is logged as `runs/R1_bm25.jsonl`. Stored grades are reused, never re-graded (judge non-determinism).
 
 ## 2. The project
 
