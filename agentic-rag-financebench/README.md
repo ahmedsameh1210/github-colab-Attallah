@@ -7,6 +7,8 @@ CE893 project. The question: does an **agentic** RAG system (routing, hybrid sea
 - **Judge LLM:** `gpt-oss-120b` on Groq (a different, larger model, so the system does not grade its own answers).
 - **Retrieval:** `BAAI/bge-small-en-v1.5` embeddings + FAISS (dense), BM25 (keyword).
 
+Progress report: [`report/project_report.md`](report/project_report.md) · Naive RAG write-up: [`report/naive_rag_section.md`](report/naive_rag_section.md)
+
 ## Notebooks
 
 | # | Notebook | What it does |
@@ -14,7 +16,7 @@ CE893 project. The question: does an **agentic** RAG system (routing, hybrid sea
 | 00 | [`00_setup_smoke_test`](notebooks/00_setup_smoke_test.ipynb) | GPU check, Drive folders, writes `config.py`, installs Ollama, LLM smoke tests (plain, JSON, long prompt), GPU-hour estimate, Groq judge test |
 | 01 | [`01_data_and_pdfs`](notebooks/01_data_and_pdfs.ipynb) | Downloads FinanceBench + PDFs, extracts page text, dataset summary, seeded dev/test split (15 / 135), parsing check |
 | 02 | [`02_chunks_index_recall`](notebooks/02_chunks_index_recall.ipynb) | Page-level chunking (1,500 chars, 200 overlap → 35,832 chunks), bge-small embeddings, FAISS index, Recall@k |
-| 03 | [`03_baselines_R0_R1`](notebooks/03_baselines_R0_R1.ipynb) | **R0** no-retrieval baseline and **R1** naive RAG (dense top-5 → one LLM call), grading, R0 vs R1 comparison, retrieval-miss vs reasoning-error breakdown |
+| 03 | [`03_baselines_R0_R1`](notebooks/03_baselines_R0_R1.ipynb) | **R0** no-retrieval baseline, BM25 index, **R1** naive RAG (BM25 top-5 → one LLM call) and **R1-dense** (FAISS top-5 → one call) via one reusable `run()`, quick grading, comparison, retrieval-miss vs reasoning-error breakdown |
 
 ## Results so far
 
@@ -30,14 +32,16 @@ CE893 project. The question: does an **agentic** RAG system (routing, hybrid sea
 | Run | Overall | Domain-relevant | Metrics-generated | Novel-generated |
 |---|---|---|---|---|
 | R0: no retrieval | 16.3% | 24% | 4% | 20% |
-| R1: naive RAG | *run notebook 03* | | | |
+| R1: naive RAG (BM25) | *pending GPU run* | | | |
+| R1-dense | *pending GPU run* | | | |
 
 ## Planned runs
 
 | Run | Description |
 |---|---|
 | R0 | LLM only, no documents (memorisation check) |
-| R1 | Naive RAG: dense top-5, one call |
+| R1 | Naive RAG (survey definition): BM25 top-5, one call |
+| R1-dense | Single-pass dense RAG: FAISS top-5, one call |
 | R2 | Full agentic system (all switches in `config.py` on) |
 | R3–R7 | Ablations: R2 with one component switched off each |
 
@@ -48,7 +52,7 @@ config.py            all settings (paths, models, retrieval, agentic switches) +
 notebooks/           00 → 03, run in order
 data/                small derived files: dev/test split, recall tables, parsing check
 runs/                one JSONL log per run (one line per question) + quick grades
-report/              report sections (naive RAG write-up)
+report/              progress report + naive RAG write-up
 ```
 
 Large files are **not** in the repo and are rebuilt by the notebooks: the PDFs and parsed pages (notebook 01), `chunks.jsonl` and `faiss.index` (notebook 02, ~100 MB together), and the LLM cache.

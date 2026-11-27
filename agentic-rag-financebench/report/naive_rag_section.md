@@ -1,52 +1,71 @@
-# Naive RAG baseline (R1)
+# Naive RAG baselines (R1 and R1-dense)
 
-## What naive RAG is
+## What "naive" means here
 
-Naive RAG is the simplest way to give an LLM access to documents:
+The main reference (Singh et al., *Agentic RAG survey*) separates two kinds of non-agentic RAG:
 
-1. **Search once.** Turn the question into a vector (384 numbers) with the same embedding model used for the chunks (`bge-small-en-v1.5`), and fetch the **5 most similar chunks** from the FAISS index.
-2. **Paste them into the prompt.** Put the 5 chunks above the question, each labelled with its report and page, e.g. `[Source 1: 3M_2018_10K, page 59]`.
-3. **Ask once.** Make one call to Qwen3.5-9B and take its answer.
+- **Naive RAG** finds chunks by **keywords** (TF-IDF / BM25).
+- **Advanced RAG** finds chunks by **meaning** (dense embeddings).
 
-No routing, no filters, no query rewriting, no calculator, no answer checking, no second search. This is the RQ1 baseline that the agentic system (R2) has to beat.
+So the project has two single-pass baselines that differ **only in the retriever**:
 
-## Why dense search and not BM25
+| Run | Retriever | Steps |
+|---|---|---|
+| **R1**, naive RAG | BM25 (keywords) | search once → top 5 chunks → one LLM call |
+| **R1-dense**, single-pass dense RAG | bge-small + FAISS (meaning) | search once → top 5 chunks → one LLM call |
 
-Before building R1 we tested a keyword search (BM25) on the same 150 questions. We measured **Recall@k**: how often at least one correct page is in the top *k* results.
+Neither run has routing, metadata filters, query rewriting, a calculator, answer checking or a second search. Those are the agentic parts added in R2. The story for the report: **naive (words) → better search (meaning) → agentic**.
 
-| Retriever | @1 | @3 | @5 | @10 |
-|---|---|---|---|---|
-| BM25 (keywords) | 0.060 | 0.127 | 0.133 | 0.180 |
-| Dense (bge-small + FAISS) | 0.140 | 0.260 | 0.320 | 0.453 |
+## How the two retrievers compare
 
-At k = 5, which is what the LLM actually sees, dense search finds a correct page **2.4 times more often**. BM25 almost never finds the page for metrics questions (2% at k = 5), because those answers sit in number-heavy tables that share few words with the question. So R1 uses dense search. BM25 isn't thrown away: the agentic system combines it with dense search (hybrid retrieval).
+**Recall@k**: how often at least one correct page is in the top *k* chunks (all 150 questions).
+
+| Retriever | @1 | @3 | @5 | @10 | metrics @5 |
+|---|---|---|---|---|---|
+| BM25 | 0.060 | 0.127 | **0.133** | 0.180 | 0.02 |
+| Dense | 0.140 | 0.260 | **0.320** | 0.453 | 0.48 |
+
+At k = 5, the number of chunks the LLM actually sees, dense search finds a correct page 2.4 times more often. BM25 is almost blind on metrics questions:
+- They ask about "capital expenditure", but the page says "Purchases of property, plant and equipment" (a **synonym problem**).
+- Their gold pages are long, number-heavy tables, and BM25's length penalty pushes those down.
+
+On wordy "novel" questions BM25 is about as good as dense (0.28 vs 0.30). The two retrievers fail in different ways, which motivates **hybrid search** in R2.
+
+BM25 was deliberately **not tuned further**: tuning its settings on test questions would be unfair, and naive RAG should stay simple. Two bugs were fixed before measuring:
+- A junk "fy" token became a "magnet" for every FY question. Fix: only the digit pieces of mixed tokens are kept, so `fy2018` also adds `2018`.
+- The default `epsilon` gave "the" a higher weight than "cash". Fix: `epsilon = 0`.
 
 ## Keeping the comparison fair
 
-R0 (no documents) and R1 use **the same instructions**: show any calculation in one line, end with `Final answer:`, and say `I cannot answer` if unsure. The only difference is that R1 also gets the 5 chunks, plus one extra rule: "use only the context below". If R1 beats R0, the gain comes from the documents and not from a different prompt.
+R0 (no documents), R1 and R1-dense use **the same instructions**:
+- show any calculation in one line;
+- end with `Final answer:`;
+- say `I cannot answer` if the answer isn't known.
 
-The prompt is about 2,000 tokens (5 chunks × ~1,500 characters), well inside the 8,192-token context window.
+The RAG runs add only one rule, "use only the context below", plus the 5 chunks, each labelled with its report and page, e.g. `[Source 1: 3M_2018_10K, page 59]`. So any accuracy gap comes from the retrieved documents, not from a different prompt. The prompt is about 2,000 tokens, well inside the 8,192-token context window.
 
-## How it runs and what it records
+## How it is implemented (notebook 03)
 
-- R1 runs over all 150 questions and writes **one JSON line per question** to `runs/R1.jsonl`, with the same fields as R0: answer, prompt and output tokens, latency, error. It also records the 5 retrieved `(report, page)` pairs.
-- If Colab disconnects, re-running the cell **skips questions already answered**, so no work is lost.
-- The 135 test answers are graded with the same grader as R0. Numeric answers are checked by Python (within 1%, with ×100 and ×1000 unit factors), and text answers are judged by `gpt-oss-120b` on Groq.
+1. **`dense_search(question)`** embeds the question with the bge query prefix and returns the 5 closest chunks from FAISS. It returns the same format as `bm25_search`, so both retrievers plug into the same loop.
+2. **`build_prompt_rag(row, hits)`** builds the shared instructions + context rule + 5 labelled chunks + the question.
+3. **`run(run_id, config_name, search)`** is the R0 loop turned into one reusable function. `search=None` means no retrieval (R0); otherwise it retrieves, builds the prompt and makes one LLM call. It writes one JSON line per question to `runs/<run_id>.jsonl`, using the same log fields as R0 plus the 5 retrieved `(report, page)` pairs. It **resumes** after a Colab disconnect: questions already answered are skipped, and failed ones are retried.
+4. **Log check:** Recall@5 is recomputed from the `retrieved` field and must equal 0.133 (R1) and 0.32 (R1-dense). This proves each run used the intended retriever.
+5. **Quick grade** on the 135 test questions, with the same grader as R0: numbers are checked by Python first, then the gpt-oss-120b judge. Saved as `runs/R1_grades_quick.csv` and `runs/R1_dense_grades_quick.csv`.
+6. **Comparison table** R0 / R1 / R1-dense (overall, by question type, refusals) and a bar chart, `figures/baselines_r0_r1.png`.
 
 ## How the errors are analysed
 
-Each wrong R1 answer falls into one of two groups:
+Each wrong RAG answer falls into one of two groups:
 
-- **Retrieval miss.** None of the 5 chunks came from a correct page, so the model never saw the answer. The fix is better search: hybrid BM25 + dense, company/year filters, query rewriting.
-- **Hit but wrong.** A correct page was retrieved, but the model misread it or got the arithmetic wrong. The fix is better reasoning: the calculator tool and the answer grader.
+- **Gold page missed.** The model never saw the answer. The fix is better search: hybrid BM25 + dense, company/year filters, query rewriting.
+- **Gold page retrieved but wrong.** The model misread the table or got the arithmetic wrong. The fix is better reasoning: the calculator tool and the answer grader.
 
-This split shows which agentic components should help most, and it is the motivation for each part of R2.
+This split shows which agentic component should help most, and it motivates each part of R2. With dense Recall@5 at 0.32, about two thirds of questions fall in the first group even before the LLM answers: retrieval is the main bottleneck.
 
-## Results
+## Results (135 test questions)
 
-| Run | Test accuracy | Domain | Metrics | Novel |
-|---|---|---|---|---|
-| R0: no retrieval | 16.3% | 24% | 4% | 20% |
-| R1: naive RAG | _to fill_ | | | |
-
-R1 retrieval hit@5 on test: _to fill_. Retrieval misses: _to fill_. Hit but wrong: _to fill_.
+| Run | Overall | Domain | Metrics | Novel | Refused |
+|---|---|---|---|---|---|
+| R0, no retrieval | 16.3% | 24% | 4% | 20% | 17.0% |
+| R1, naive (BM25) | _to fill_ | | | | |
+| R1-dense | _to fill_ | | | | |
