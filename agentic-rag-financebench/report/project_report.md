@@ -2,7 +2,7 @@
 
 *When Is Agentic RAG Worth It? A Corrective, Tool-Using Agentic RAG System for Question Answering over Company Financial Reports*
 
-Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline: Fri 4 Dec 2026. Status updated 30 Nov 2026.
+Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline: Fri 4 Dec 2026. Status updated 30 Nov 2026 (all results final).
 
 ## 1. Project status
 
@@ -110,7 +110,11 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
 - **§5 Calculator:** the LLM extracts named values + a formula (JSON); Python computes it safely (names replaced by numbers, then only digits and `+ - * / ( )` allowed before evaluation). Dev metrics: **4/5 correct** (e.g. Activision fixed-asset turnover 24.26 exact). The 1 miss was a **reading** error (wrong operating-income figure), not arithmetic.
 - **§6 Graph + design fix:** a first version sent "simple" questions through one search with no grading. The 3M smoke test showed that this skips the most useful step, so the final graph applies corrective retrieval to **all** questions, and the route only decides whether the calculator runs.
 - **Dev result (15 questions): R2 46.7% (7 correct / 4 wrong / 4 refused) vs R1-dense 26.7% (4 / 3 / 8).** Cost: **4.2 LLM calls, 17.2 s, ~8,600 tokens per question** (R1-dense: 1 call, ~9 s, ~2,600 tokens).
-- **R2 on all 150: DONE** (`runs/R2.jsonl`, 0 errors). Accuracy grading pending. Process and cost on the 135 test questions:
+- **R2 FINAL (135 test): 45.9% correct (62), 33.3% wrong (45), 20.7% refused (28).** By type: domain 0.311, **metrics 0.711**, novel 0.356 (`runs/R2_grades_quick.csv`, `runs/final_comparison.csv`).
+  - **McNemar exact test (discordant pairs):** R2 vs R1-dense 32 vs 5; R2 vs R1 BM25 52 vs 8; R2 vs R0 48 vs 8; **all p < 0.0001**.
+  - **Trade-off:** refusals fall (R1-dense 56.3% → 20.7%) but wrong answers rise (17.8% → 33.3%): net +27 correct for +21 wrong. Worth a Discussion paragraph (in finance a wrong number can be worse than "I don't know").
+  - **RQ3:** ~3.6× input tokens, 4.3× calls and 2.2× latency vs R1-dense for +20 points overall. Gain is largest on metrics (+33 points), then domain (+16), then novel (+11).
+- **R2 run** (`runs/R2.jsonl`, 0 errors). Process and cost on the 135 test questions:
   - **Recall@5: first search 0.533 → final 0.615** after grading/rewriting (R1-dense 0.333, R1 BM25 0.141).
   - Routes: 95 complex / 40 simple. Rounds: 1 = 89, 2 = 12, 3 = 34. Calculator produced a result for 58 questions.
   - **Refusals: 28** (R1-dense 76, R1 BM25 102): the agent answers far more often.
@@ -184,13 +188,13 @@ Dropped from the original plan: BM25 hybrid (lowered recall), the separate refle
 - **R0** no retrieval (**done**, 16.3%).
 - **R1** naive RAG, BM25 (**done**, 13.3%).
 - **R1-dense** (**done**, 25.9%).
-- **R2** full agentic system (**dev 46.7%**; test run done, grading pending).
+- **R2** full agentic system (**done, 45.9%** test; dev 46.7%).
 - Ablation runs R3–R7: **cut** for time.
 
 Each run covers all 150 questions; results are reported on the 135 test questions.
 
 ## 9. Plan to the deadline (Fri 4 Dec 2026)
-- Notebooks 00–03 ✅; notebook 04: agent built, dev-tested and frozen ✅; R2 on 150 → running.
+- Notebooks 00–04 ✅; all runs done and graded ✅ (R0 16.3%, R1 13.3%, R1-dense 25.9%, **R2 45.9%**).
 - Remaining (minimal): grade R2 on test → one final table (R0 / R1 / R1-dense / R2: accuracy per type + cost per question), optional McNemar → write the report → submit early (target 1–2 Dec).
 - Cut for time: notebook-04 judge improvements, the 20-answer manual judge check, ablation runs, bootstrap CIs.
 

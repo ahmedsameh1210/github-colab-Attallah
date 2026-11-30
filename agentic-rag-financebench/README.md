@@ -37,7 +37,9 @@ With the company/year filter and page de-duplication, dense Recall@5 rises to **
 | R0: no retrieval | 16.3% | 26.7% | 4.4% | 17.8% |
 | R1: naive RAG (BM25) | 13.3% | 11.1% | 2.2% | 26.7% |
 | R1-dense | **25.9%** | 15.6% | 37.8% | 24.4% |
-| **R2: agentic RAG** | *grading pending* | | | |
+| **R2: agentic RAG** | **45.9%** | 31.1% | 71.1% | 35.6% |
+
+**R2 nearly doubles single-pass dense RAG** (McNemar exact test vs R1-dense: 32 vs 5 discordant questions, p < 0.0001), at about 3.6× the input tokens (4.3 LLM calls, 21 s per question vs 1 call, 10 s). The largest gain is on numeric metrics questions (38% → 71%). R2 refuses far less (21% vs 56%) but answers wrongly more often (33% vs 18%). Full table: [`runs/final_comparison.csv`](runs/final_comparison.csv).
 
 Naive RAG scores *below* no retrieval: BM25 finds a gold page for only 14% of test questions, and the model refuses when the context lacks the answer. When the right page is retrieved, both RAG runs answer 62–68% correctly, so the gap is retrieval. Details: [`report/naive_rag_section.md`](report/naive_rag_section.md).
 
