@@ -17,6 +17,7 @@ Progress report: [`report/project_report.md`](report/project_report.md) · Naive
 | 01 | [`01_data_and_pdfs`](notebooks/01_data_and_pdfs.ipynb) | Downloads FinanceBench + PDFs, extracts page text, dataset summary, seeded dev/test split (15 / 135), parsing check |
 | 02 | [`02_chunks_index_recall`](notebooks/02_chunks_index_recall.ipynb) | Page-level chunking (1,500 chars, 200 overlap → 35,832 chunks), bge-small embeddings, FAISS index, Recall@k |
 | 03 | [`03_baselines_R0_R1`](notebooks/03_baselines_R0_R1.ipynb) | **R0** no-retrieval baseline, BM25 index, **R1** naive RAG (BM25 top-5 → one LLM call) and **R1-dense** (FAISS top-5 → one call) via one reusable `run()`, quick grading, comparison, retrieval-miss vs reasoning-error breakdown |
+| 04 | [`04_agentic_rag`](notebooks/04_agentic_rag.ipynb) | **R2 agentic RAG** (LangGraph): rule-based company/year filter, retriever comparison (BM25 / dense / RRF hybrid / dedupe), router, corrective retrieval (grade + rewrite), safe Python calculator, R2 run |
 
 ## Results so far
 
@@ -27,6 +28,8 @@ Progress report: [`report/project_report.md`](report/project_report.md) · Naive
 | BM25 | 0.060 | 0.127 | 0.133 | 0.180 |
 | Dense (bge-small + FAISS) | 0.140 | 0.260 | 0.320 | 0.453 |
 
+With the company/year filter and page de-duplication, dense Recall@5 rises to **0.513** (all 150); R2's corrective loop reaches **0.615** on the 135 test questions (first search 0.533). Full table: [`data/recall_hybrid.csv`](data/recall_hybrid.csv).
+
 **Answer accuracy (135 test questions)**
 
 | Run | Overall | Domain-relevant | Metrics-generated | Novel-generated |
@@ -34,6 +37,7 @@ Progress report: [`report/project_report.md`](report/project_report.md) · Naive
 | R0: no retrieval | 16.3% | 26.7% | 4.4% | 17.8% |
 | R1: naive RAG (BM25) | 13.3% | 11.1% | 2.2% | 26.7% |
 | R1-dense | **25.9%** | 15.6% | 37.8% | 24.4% |
+| **R2: agentic RAG** | *grading pending* | | | |
 
 Naive RAG scores *below* no retrieval: BM25 finds a gold page for only 14% of test questions, and the model refuses when the context lacks the answer. When the right page is retrieved, both RAG runs answer 62–68% correctly, so the gap is retrieval. Details: [`report/naive_rag_section.md`](report/naive_rag_section.md).
 

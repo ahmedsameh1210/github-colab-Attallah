@@ -1,0 +1,9 @@
+retriever,domain-relevant,metrics-generated,novel-generated,overall
+BM25,0.1,0.02,0.28,0.133
+Dense,0.18,0.48,0.3,0.32
+BM25 + filter,0.24,0.22,0.36,0.273
+Dense + filter,0.28,0.8,0.4,0.493
+Hybrid,0.2,0.2,0.32,0.24
+Hybrid + filter,0.24,0.66,0.36,0.42
+Hybrid + filter + dedupe,0.3,0.68,0.4,0.46
+Dense + filter + dedupe,0.3,0.82,0.42,0.513

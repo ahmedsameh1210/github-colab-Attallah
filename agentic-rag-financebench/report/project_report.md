@@ -78,7 +78,7 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
     - Takeaways: naive RAG scores **below R0** (13.3% vs 16.3%) because bad retrieval plus the grounding rule makes the model refuse; when the page is found, both readers are similar (68% BM25, 62% dense), so the R1 / R1-dense gap is retrieval. BM25 is best on wordy novel questions, dense on metrics, which motivates hybrid search.
   - Note: R1-dense was first run under the name `R1` (first notebook version); a corrected copy is `runs/R1_dense.jsonl`. Naive BM25 R1 is logged as `runs/R1_bm25.jsonl`. Stored grades are reused, never re-graded (judge non-determinism).
 
-### Notebook `04_agentic_rag.ipynb` — built, dev-tested, frozen; R2 run on all 150 in progress
+### Notebook `04_agentic_rag.ipynb` — built, dev-tested, frozen; R2 run done
 **Design (final):** a fixed LangGraph graph. Every question: router → company/year filter → corrective retrieval (dense search, grade, rewrite, max 3 rounds) → [complex route only: calculator] → answer with the same frozen prompt as R1. Prompts were tuned on the 15 dev questions only, then frozen.
 
 - **§1 Setup + reuse:** the notebook-03 functions (BM25, dense search, prompt, grader) were copied and verified: Recall@5 reproduced exactly (0.133 / 0.320).
@@ -110,7 +110,11 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
 - **§5 Calculator:** the LLM extracts named values + a formula (JSON); Python computes it safely (names replaced by numbers, then only digits and `+ - * / ( )` allowed before evaluation). Dev metrics: **4/5 correct** (e.g. Activision fixed-asset turnover 24.26 exact). The 1 miss was a **reading** error (wrong operating-income figure), not arithmetic.
 - **§6 Graph + design fix:** a first version sent "simple" questions through one search with no grading. The 3M smoke test showed that this skips the most useful step, so the final graph applies corrective retrieval to **all** questions, and the route only decides whether the calculator runs.
 - **Dev result (15 questions): R2 46.7% (7 correct / 4 wrong / 4 refused) vs R1-dense 26.7% (4 / 3 / 8).** Cost: **4.2 LLM calls, 17.2 s, ~8,600 tokens per question** (R1-dense: 1 call, ~9 s, ~2,600 tokens).
-- **R2 on all 150:** running (`runs/R2.jsonl`), then quick-graded on the 135 test questions.
+- **R2 on all 150: DONE** (`runs/R2.jsonl`, 0 errors). Accuracy grading pending. Process and cost on the 135 test questions:
+  - **Recall@5: first search 0.533 → final 0.615** after grading/rewriting (R1-dense 0.333, R1 BM25 0.141).
+  - Routes: 95 complex / 40 simple. Rounds: 1 = 89, 2 = 12, 3 = 34. Calculator produced a result for 58 questions.
+  - **Refusals: 28** (R1-dense 76, R1 BM25 102): the agent answers far more often.
+  - **Cost per question: 4.30 LLM calls, 8,820 tokens in / 278 out, 21.2 s** (simple route 3.4 calls, 6,154 tokens, 14.2 s; complex route 4.7 calls, 9,942 tokens, 24.1 s). R1-dense: 1 call, 2,432 / 137 tokens, 9.4 s.
 
 ## 2. The project
 
@@ -180,7 +184,7 @@ Dropped from the original plan: BM25 hybrid (lowered recall), the separate refle
 - **R0** no retrieval (**done**, 16.3%).
 - **R1** naive RAG, BM25 (**done**, 13.3%).
 - **R1-dense** (**done**, 25.9%).
-- **R2** full agentic system (**dev 46.7%**; test run in progress).
+- **R2** full agentic system (**dev 46.7%**; test run done, grading pending).
 - Ablation runs R3–R7: **cut** for time.
 
 Each run covers all 150 questions; results are reported on the 135 test questions.
