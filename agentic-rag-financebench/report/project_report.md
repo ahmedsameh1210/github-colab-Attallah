@@ -2,7 +2,7 @@
 
 *When Is Agentic RAG Worth It? A Corrective, Tool-Using Agentic RAG System for Question Answering over Company Financial Reports*
 
-Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline: Fri 4 Dec 2026. Status updated 27 Nov 2026.
+Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline: Fri 4 Dec 2026. Status updated 30 Nov 2026.
 
 ## 1. Project status
 
@@ -78,6 +78,40 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
     - Takeaways: naive RAG scores **below R0** (13.3% vs 16.3%) because bad retrieval plus the grounding rule makes the model refuse; when the page is found, both readers are similar (68% BM25, 62% dense), so the R1 / R1-dense gap is retrieval. BM25 is best on wordy novel questions, dense on metrics, which motivates hybrid search.
   - Note: R1-dense was first run under the name `R1` (first notebook version); a corrected copy is `runs/R1_dense.jsonl`. Naive BM25 R1 is logged as `runs/R1_bm25.jsonl`. Stored grades are reused, never re-graded (judge non-determinism).
 
+### Notebook `04_agentic_rag.ipynb` — built, dev-tested, frozen; R2 run on all 150 in progress
+**Design (final):** a fixed LangGraph graph. Every question: router → company/year filter → corrective retrieval (dense search, grade, rewrite, max 3 rounds) → [complex route only: calculator] → answer with the same frozen prompt as R1. Prompts were tuned on the 15 dev questions only, then frozen.
+
+- **§1 Setup + reuse:** the notebook-03 functions (BM25, dense search, prompt, grader) were copied and verified: Recall@5 reproduced exactly (0.133 / 0.320).
+- **§2.1 Company/year extraction (rules, no LLM):**
+  - Whole-word match of each corpus company against its name, its report-name prefix, and 4 market nicknames (AMEX, JnJ, JPM, MGM; added after inspecting extraction misses). Years: the latest 4-digit or two-digit fiscal year (FY22 → 2022).
+  - **Company found for 147/150 (0 wrong; the other 3 questions name no company). Year found for 141, correct for 137.** The 4 wrong years are forward/backward-looking questions (e.g. "forecasting for FY2023" answered from the FY2022 report).
+- **§2.2 Filter with fallbacks:** company + year → company only → no filter. Used company + year for 136 questions, company only for 11, none for 3. **The question's own report stays searchable for 149/150** (lost: the JnJ "expected in FY2023" question).
+- **§2.3–2.4 Retriever choice (Recall@5 on all 150, no LLM):**
+
+  | Retriever | Domain | Metrics | Novel | Overall |
+  |---|---|---|---|---|
+  | BM25 (R1) | 0.10 | 0.02 | 0.28 | 0.133 |
+  | Dense (R1-dense) | 0.18 | 0.48 | 0.30 | 0.320 |
+  | BM25 + filter | 0.24 | 0.22 | 0.36 | 0.273 |
+  | Dense + filter | 0.28 | 0.80 | 0.40 | 0.493 |
+  | Hybrid (RRF) | 0.20 | 0.20 | 0.32 | 0.240 |
+  | Hybrid + filter | 0.24 | 0.66 | 0.36 | 0.420 |
+  | Hybrid + filter + dedupe | 0.30 | 0.68 | 0.40 | 0.460 |
+  | **Dense + filter + dedupe** | **0.30** | **0.82** | **0.42** | **0.513** |
+
+  - **The filter is the biggest win** (dense 0.320 → 0.493; metrics 0.48 → 0.80).
+  - **Hybrid RRF lowered recall:** weak BM25 pushes good dense results out of the top 5, a negative result. So `USE_HYBRID = False` in R2.
+  - **Page de-duplication helps** (5 different pages instead of repeats).
+  - **R2 uses dense + filter + dedupe.** Note: chosen on all 150 questions' gold pages (no LLM answers involved), a mild selection on test; the 15-question dev set is too small to separate the options.
+- **§3 LLM counter + router:** every call goes through `llm()`, which sums calls, tokens and latency per question. Router (JSON, own examples, default "complex"): dev 7 simple / 8 complex, sensible per type, ~0.6 s per question.
+- **§4 Corrective retrieval (one LLM call grades the 5 chunks and proposes a rewritten query in financial-statement wording):**
+  - **Worked example:** 3M FY2018 capex. The first search missed the gold page; the grader marked nothing relevant and rewrote the query to "…purchases of property, plant and equipment"; round 2 found **page 59**.
+  - Dev (15): Recall@5 **0.33 → 0.47**; rounds 1: 9, 2: 2, 3: 4. Weakness: it sometimes accepts evidence that lacks the gold page.
+- **§5 Calculator:** the LLM extracts named values + a formula (JSON); Python computes it safely (names replaced by numbers, then only digits and `+ - * / ( )` allowed before evaluation). Dev metrics: **4/5 correct** (e.g. Activision fixed-asset turnover 24.26 exact). The 1 miss was a **reading** error (wrong operating-income figure), not arithmetic.
+- **§6 Graph + design fix:** a first version sent "simple" questions through one search with no grading. The 3M smoke test showed that this skips the most useful step, so the final graph applies corrective retrieval to **all** questions, and the route only decides whether the calculator runs.
+- **Dev result (15 questions): R2 46.7% (7 correct / 4 wrong / 4 refused) vs R1-dense 26.7% (4 / 3 / 8).** Cost: **4.2 LLM calls, 17.2 s, ~8,600 tokens per question** (R1-dense: 1 call, ~9 s, ~2,600 tokens).
+- **R2 on all 150:** running (`runs/R2.jsonl`), then quick-graded on the 135 test questions.
+
 ## 2. The project
 
 **Main reference:** Singh et al., *Agentic Retrieval-Augmented Generation: A Survey on Agentic RAG*, arXiv:2501.09136.
@@ -97,19 +131,21 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
 
 **Research questions:**
 - **RQ1:** Does agentic RAG beat naive RAG on financial QA?
-- **RQ2:** Which components help most (ablation)?
+- **RQ2:** Which components help most? (answered from the retrieval comparison and R2's process logs; full ablation runs were cut for time)
 - **RQ3:** For which question types is the extra cost of agentic RAG justified?
 
 ## 3. System design
 
 **Baselines:** R1 naive RAG = BM25 top 5 → one LLM answer; R1-dense = bge embeddings (FAISS) top 5 → one LLM answer.
 
-**Agentic RAG with LangGraph** (fixed graph, LangChain components inside the nodes):
-1. **Router** (+ extracts company and year): simple → cheap path (2 calls); complex → agent.
-2. **Retrieval agent:** hybrid dense + BM25 (Reciprocal Rank Fusion), metadata filters (company, year), and query rewriting when evidence is weak. Idea: de-duplicate chunks from the same page in the top k.
-3. **Document grader:** marks chunks relevant or not; fewer than 2 relevant → rewrite and retrieve again.
-4. **Calculator tool:** the LLM extracts numbers + expression as JSON; Python evaluates it safely with `ast` (never `eval`).
-5. **Reflection grader:** is the answer supported? If not, retry up to MAX_RETRIES (suggest 3).
+**Agentic RAG with LangGraph (final, fixed graph):**
+1. **Router:** simple / complex (one JSON call). Company and year are extracted by rules, not the LLM.
+2. **Company/year filter** with fallbacks (company + year → company only → none).
+3. **Corrective retrieval** for every question: dense search inside the filtered reports (page de-duplicated) → the grader marks relevant chunks and may rewrite the query → max 3 rounds (stopping rule).
+4. **Calculator** (complex route only): LLM → values + formula as JSON; Python computes it safely.
+5. **Answer:** the same frozen R1 prompt plus the calculator line.
+
+Dropped from the original plan: BM25 hybrid (lowered recall), the separate reflection grader, and the ablation runs (time).
 
 ## 4. Models and compute
 - **Main LLM:** Qwen3.5-9B (Apache 2.0, 4-bit via Ollama, `qwen3.5:9b`), THINK = False. Fallback if too slow: Qwen3.5-4B.
@@ -144,17 +180,15 @@ Module: CE893 Generative Artificial Intelligence (University of Essex). Deadline
 - **R0** no retrieval (**done**, 16.3%).
 - **R1** naive RAG, BM25 (**done**, 13.3%).
 - **R1-dense** (**done**, 25.9%).
-- **R2** full agentic system.
-- **Ablations:** R3 no calculator · R4 no grader + rewrite · (if time: R5 no filters · R6 no hybrid · R7 no router).
+- **R2** full agentic system (**dev 46.7%**; test run in progress).
+- Ablation runs R3–R7: **cut** for time.
 
 Each run covers all 150 questions; results are reported on the 135 test questions.
 
 ## 9. Plan to the deadline (Fri 4 Dec 2026)
-- Notebooks 00–02 ✅; notebook 03: R0 ✅, BM25 index + Recall ✅, R1 / R1-dense code ✅ → run on GPU and quick-grade.
-- Notebook 04: re-grade R0 + R1s with the improved judge.
-- LangGraph agentic system; tune on the 15 dev questions only; freeze prompts; run R2 on test.
-- Ablations R3, R4; judge; statistics; cost table.
-- Analysis and report writing; buffer; submit Fri 4 Dec.
+- Notebooks 00–03 ✅; notebook 04: agent built, dev-tested and frozen ✅; R2 on 150 → running.
+- Remaining (minimal): grade R2 on test → one final table (R0 / R1 / R1-dense / R2: accuracy per type + cost per question), optional McNemar → write the report → submit early (target 1–2 Dec).
+- Cut for time: notebook-04 judge improvements, the 20-answer manual judge check, ablation runs, bootstrap CIs.
 
 ## 10. Risks
 - Weak JSON and arithmetic from a small-ish model.
