@@ -1,0 +1,207 @@
+% main.tex
+\input{preamble}
+
+% only needed if the preamble does not already load them (loading twice is harmless)
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\begin{document}
+
+\section*{Abstract}
+Company filings are long, table-heavy documents, and analyst questions often need several numbers plus arithmetic. Standard retrieval-augmented generation (RAG) retrieves once and answers, and fails on many such questions. We ask \emph{when agentic RAG is worth its extra cost}. We compare four systems on the 150 open-source FinanceBench questions, all using the same free 9B open model (Qwen3.5-9B, run locally): no retrieval (R0), naive keyword RAG (R1, BM25), single-pass dense RAG (R1-dense), and a fixed-graph agent built with LangGraph (R2) that routes each question, filters the search to the question's company and year, grades the retrieved evidence, rewrites weak queries, and uses a Python calculator. On the 135 test questions, R2 reaches 45.9\% accuracy against 25.9\% for R1-dense and 13.3\% for R1 (McNemar exact test, $p<0.0001$), at about $3.6\times$ the input tokens per question. The gain is largest on numeric, table-based questions (37.8\% $\rightarrow$ 71.1\%) and comes mainly from better retrieval: the gold page reaches the model for 61.5\% of questions instead of 33.3\%. Metadata filtering is the most useful component, while a keyword--dense hybrid lowered recall. The agent refuses less but is also wrong more often, a trade-off that matters in finance.
+
+\section{Introduction}
+Financial reports such as 10-K annual reports run to hundreds of pages, mix text with tables, and repeat similar sentences every year. A question such as \emph{``What is the FY2019 fixed asset turnover ratio for Activision Blizzard?''} needs the right report, the right page, several numbers and a calculation. FinanceBench~\cite{financebench} showed that even GPT-4-Turbo with a retrieval system answered wrongly or refused on 81\% of such questions.
+
+Retrieval-augmented generation (RAG) gives a language model access to documents, but standard RAG is static: it retrieves once and answers. \emph{Agentic} RAG adds planning, tool use and self-correction~\cite{singh}: the system can check its evidence, search again, and call tools. These steps cost extra model calls, and the survey by Singh et al.\ notes that agentic RAG is not always worth that cost (\S10.1). This project measures that trade-off on financial question answering.
+
+\paragraph{Research questions.}
+\begin{itemize}
+  \item \textbf{RQ1:} Does agentic RAG beat naive RAG on financial question answering?
+  \item \textbf{RQ2:} Which components help most?
+  \item \textbf{RQ3:} For which question types is the extra cost of agentic RAG justified?
+\end{itemize}
+
+\paragraph{Contributions.} (1) A fully local, zero-cost agentic RAG system for FinanceBench built as a fixed LangGraph graph; (2) a controlled comparison with no-retrieval, naive and dense baselines that share the same answer prompt; (3) a retrieval-level analysis of which components help, including a negative result for hybrid search; and (4) a cost analysis (LLM calls, tokens, latency) per question type.
+
+\section{Background and related work}
+Singh et al.~\cite{singh} survey agentic RAG. They call keyword retrieval (TF-IDF, BM25) \emph{naive RAG} and dense retrieval \emph{advanced RAG}, and describe agentic patterns: planning, tool use and reflection. Two patterns shape this project. \emph{Corrective RAG}~\cite{crag} (survey \S5.4) grades the retrieved documents and, if they are weak, rewrites the query and retrieves again. \emph{Adaptive RAG} (\S5.5) routes each query by complexity, so simple questions take a cheaper path. The survey also recommends explicit stopping rules (\S10.4) and evaluating the process (tool calls, cost), not only the answers (\S10.5). FinanceBench~\cite{financebench} provides the questions, the source filings and gold evidence pages.
+
+\section{Data}
+We use the open-source FinanceBench set: 150 questions about 84 public filings (10-K, 10-Q, 8-K and earnings reports) from 32 companies, in three types of 50 questions each:
+\begin{itemize}
+  \item \textbf{metrics-generated}: numeric questions answered from financial-statement tables, e.g.\ capital expenditure or ratios;
+  \item \textbf{domain-relevant}: judgement questions, e.g.\ ``Is 3M a capital-intensive business?'';
+  \item \textbf{novel-generated}: varied factual questions written by analysts.
+\end{itemize}
+Each question has gold evidence with a report name and page number; 35 questions need more than one page. A fixed random split (seed 42) gives 15 \emph{dev} questions (5 per type), used only to tune prompts, and 135 \emph{test} questions, on which all results are reported.
+
+The 84 PDFs were parsed page by page with PyMuPDF (12,013 pages, 65 empty image pages). Checking each gold evidence passage against its parsed page found 96.3\% of them on the correct page, with no page-offset errors. Pages were split into chunks of 1,500 characters with 200 characters of overlap, each chunk keeping a single page number, giving 35,832 chunks.
+
+\section{Method}
+
+\subsection{Shared components}
+All systems use \textbf{Qwen3.5-9B} (4-bit, served locally by Ollama, temperature 0, thinking mode off) on a free Colab T4 GPU, so the total cost is zero. Every system uses the same frozen answer instructions, tuned on dev only: show any calculation in one line, end with a line \texttt{Final answer:}, and reply \texttt{I cannot answer} when unsure. RAG systems add only the retrieved chunks, each labelled with its report and page, and the rule ``use only the context below''. Differences between systems therefore come from retrieval and agent steps, not from the prompt.
+
+\subsection{Baselines}
+\begin{itemize}
+  \item \textbf{R0 -- No retrieval:} the model answers from the question alone, a check of how much it has memorised.
+  \item \textbf{R1 -- Naive RAG (BM25):} the top 5 chunks by BM25 keyword search, then one answer. The tokeniser keeps the digits of mixed tokens (\texttt{fy2018} $\rightarrow$ \texttt{2018}), and the BM25 IDF floor is set to zero, because the library default gave common words such as ``the'' more weight than ``cash''.
+  \item \textbf{R1-dense -- Dense RAG:} the top 5 chunks by cosine similarity of \texttt{bge-small-en-v1.5} embeddings in a FAISS exact index, then one answer: standard single-pass RAG.
+\end{itemize}
+
+\subsection{R2: the agentic system}
+R2 is a fixed graph built with LangGraph (Figure~\ref{fig:agent}). Code decides the order of steps; the model only performs small tasks with JSON output, so every question follows a known path with a capped cost.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig0_agent_graph.png}
+  \caption{The R2 agent. Every question passes through the router, the company/year filter and corrective retrieval; only complex questions use the calculator. The rewrite loop runs at most three searches.}
+  \label{fig:agent}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{Router.} One LLM call labels the question \emph{simple} (one value or fact read from the report) or \emph{complex} (needs a calculation or a judgement across several items). Unclear replies default to complex.
+  \item \textbf{Company/year filter.} Rules, not the LLM, read the company and fiscal year from the question: each corpus company is matched as a whole word against its name, its report-name prefix and four common nicknames (AMEX, JnJ, JPM, MGM), and the latest four- or two-digit fiscal year is taken (``FY22'' $\rightarrow$ 2022). Search is then restricted to that company's report(s) for that year, falling back to all of the company's reports, and finally to the whole corpus. The company is found for 147 of 150 questions (none wrong; the other three questions do not name a company), and the question's own report remains searchable for 149 of 150.
+  \item \textbf{Corrective retrieval.} Dense search inside the allowed reports returns five chunks from five \emph{different} pages. One LLM call marks which chunks are relevant and, if they are not enough, proposes a new query in financial-statement wording (e.g.\ ``capital expenditure'' $\rightarrow$ ``purchases of property, plant and equipment''). The search repeats with the new query, at most three rounds in total (the stopping rule).
+  \item \textbf{Calculator} (complex route only). The LLM returns the input values with names and a formula, as JSON. Python substitutes the numbers and evaluates the formula only if nothing but digits and the symbols \texttt{+ - * / ( )} remain, so no model-written code can run.
+  \item \textbf{Answer.} The same prompt as R1, with the calculator result added before the question.
+\end{enumerate}
+
+A first version sent simple questions through a single search without grading. A smoke test on the 3M capital-expenditure question showed that this skipped the most useful step, so the final graph applies corrective retrieval to every question and the route only decides whether the calculator runs. All prompts were tuned on the 15 dev questions and frozen before the test run.
+
+\section{Experimental setup}
+\paragraph{Grading.} Only the text after the last \texttt{Final answer:} is graded; ``I cannot answer'' counts as \emph{refused}. If the gold answer is a pure number, a Python rule marks the answer correct when any number in it is within 1\% of the gold value, allowing factors of 100 and 1,000 for percentage and unit differences. Text answers are graded by a larger, different model (\texttt{gpt-oss-120b} on Groq), so the system does not grade itself. The judge is not fully deterministic on borderline answers, so each verdict was stored once and reused.
+
+\paragraph{Metrics.} Accuracy overall and per question type; Recall@5, the share of questions whose gold page is among the five chunks the model reads; and cost per question: LLM calls, input and output tokens, and latency. Differences between systems on the same questions are tested with McNemar's exact test.
+
+\section{Results}
+
+\subsection{RQ1: does agentic RAG beat naive RAG?}
+Table~\ref{tab:main} and Figure~\ref{fig:acc} show the main results. R2 reaches 45.9\% accuracy, against 25.9\% for R1-dense, 13.3\% for R1 and 16.3\% for R0, and it is the best system on every question type. McNemar's exact test confirms that the gains are not due to chance: against R1-dense, R2 alone is correct on 32 questions and R1-dense alone on 5; against R1 the split is 52 to 8, and against R0 48 to 8 (all $p<0.0001$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Results on the 135 test questions.}
+  \label{tab:main}
+  \begin{tabular}{lrrrr}
+    \toprule
+     & R0 & R1 (BM25) & R1-dense & R2 (agentic) \\
+    \midrule
+    Accuracy (overall)        & 16.3\% & 13.3\% & 25.9\% & \textbf{45.9\%} \\
+    \quad Metrics             & 4.4\%  & 2.2\%  & 37.8\% & \textbf{71.1\%} \\
+    \quad Domain              & 26.7\% & 11.1\% & 15.6\% & \textbf{31.1\%} \\
+    \quad Novel               & 17.8\% & 26.7\% & 24.4\% & \textbf{35.6\%} \\
+    Wrong                     & 66.7\% & 11.1\% & 17.8\% & 33.3\% \\
+    Refused                   & 17.0\% & 75.6\% & 56.3\% & 20.7\% \\
+    Recall@5                  & --     & 14.1\% & 33.3\% & \textbf{61.5\%} \\
+    \midrule
+    LLM calls / question      & 1      & 1      & 1      & 4.30 \\
+    Input tokens / question   & 162    & 2,238  & 2,451  & 8,820 \\
+    Output tokens / question  & 190    & 83     & 144    & 278 \\
+    Latency / question (s)    & 6.6    & 5.4    & 9.8    & 21.2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig1_accuracy_by_type.png}
+  \caption{Test accuracy of the four systems by question type.}
+  \label{fig:acc}
+\end{figure}
+
+Naive RAG scores \emph{below} using no documents at all. BM25 finds the gold page for only 14.1\% of test questions; when it does not, the ``use only the context'' rule makes the model refuse (75.6\% of answers). Figure~\ref{fig:outcomes} shows how the systems differ in behaviour: without documents the model guesses and is mostly wrong; the RAG baselines refuse instead; R2 answers far more questions correctly.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig2_outcomes.png}
+  \caption{Share of test answers that are correct, wrong or refused, per system.}
+  \label{fig:outcomes}
+\end{figure}
+
+Retrieval explains most of the gap. When the gold page is among the five chunks, the baselines answer correctly 62--68\% of the time; when it is missing, almost never. R2 nearly doubles Recall@5 over R1-dense (Figure~\ref{fig:recall}): the filtered first search already reaches 53.3\%, and the grade-and-rewrite loop raises it to 61.5\%.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/fig3_retrieval_recall.png}
+  \caption{Recall@5 on the test questions: how often the gold page reaches the model.}
+  \label{fig:recall}
+\end{figure}
+
+\subsection{RQ2: which components help?}
+Full ablation runs were not possible in the time available. Instead, we compare retrievers directly by Recall@5 on all 150 questions, which needs no model answers (Figure~\ref{fig:retrievers}), and use the logs of the R2 run.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/fig5_retriever_comparison.png}
+  \caption{Recall@5 of different retrievers on all 150 questions. ``Filter'' is the company/year filter; ``Hybrid'' merges BM25 and dense rankings with Reciprocal Rank Fusion; ``dedupe'' keeps one chunk per page.}
+  \label{fig:retrievers}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{The company/year filter is the most useful component.} It raises dense Recall@5 from 0.320 to 0.493, and from 0.48 to 0.80 on metrics questions, by removing look-alike pages from other years and companies.
+  \item \textbf{Hybrid search hurt.} Merging BM25 and dense rankings with Reciprocal Rank Fusion lowered recall (0.420 with the filter vs 0.493 for dense alone): the weak keyword ranking pushed good dense results out of the top five. Hybrid search was therefore not used in R2.
+  \item \textbf{Page de-duplication helps slightly} (0.493 $\rightarrow$ 0.513), since five different pages give more chances to hit the gold page.
+  \item \textbf{Corrective retrieval} adds a further 8 points of Recall@5 on test (0.533 $\rightarrow$ 0.615); 46 of 135 test questions used more than one search.
+  \item \textbf{The calculator} produced a result for 58 test questions. On dev it computed ratios exactly (e.g.\ Activision's fixed asset turnover, 24.26); its remaining error was a \emph{reading} mistake, a wrong figure taken from a table, not arithmetic.
+\end{itemize}
+
+\paragraph{Worked example.} For \emph{``What is the FY2018 capital expenditure amount (in USD millions) for 3M?''}, the filter restricts search to 3M's 2018 annual report, but the first search returns pages without the answer. The grader marks none relevant and rewrites the query to ``purchases of property, plant and equipment'', the wording of the cash flow statement; the second search finds the gold page (page 59) and the agent answers USD 1,577 million, which is correct. Both baselines missed this page.
+
+\subsection{RQ3: is the extra cost worth it?}
+R2 uses 4.3 LLM calls, about $3.6\times$ the input tokens and $2.2\times$ the latency of R1-dense per question (Table~\ref{tab:main}, Figure~\ref{fig:cost}). The simple route costs 3.4 calls and 14.2\,s; the complex route 4.7 calls and 24.1\,s. Table~\ref{tab:gain} shows where this cost pays off.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\linewidth]{figures/fig4_cost_vs_accuracy.png}
+  \caption{Cost (tokens per question) against test accuracy for the four systems.}
+  \label{fig:cost}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Accuracy gain of R2 over R1-dense by question type (test).}
+  \label{tab:gain}
+  \begin{tabular}{lrrr}
+    \toprule
+    Question type & R1-dense & R2 & Gain \\
+    \midrule
+    Metrics (numeric)   & 37.8\% & 71.1\% & +33.3 points \\
+    Domain (judgement)  & 15.6\% & 31.1\% & +15.6 points \\
+    Novel (factual)     & 24.4\% & 35.6\% & +11.1 points \\
+    \midrule
+    Overall             & 25.9\% & 45.9\% & +20.0 points \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The extra cost is clearly justified for numeric, table-based questions, where the filter, the rewrite and the calculator each address a real failure mode. Gains are smaller for open judgement questions, which need evidence from many pages rather than one.
+
+\section{Discussion}
+\paragraph{Retrieval is the bottleneck.} The reader model is reasonably reliable once the right page is in its context; most errors happen earlier, at retrieval. This is why simple metadata filtering gave the largest improvement, and why the model's answers improved most where retrieval improved most (metrics questions).
+
+\paragraph{More answers, more wrong answers.} R2 refuses far less than R1-dense (20.7\% vs 56.3\%), but its share of wrong answers rises from 17.8\% to 33.3\%: overall 27 more correct answers for 21 more wrong ones. In finance, a confident wrong number can be worse than ``I cannot answer'', so a deployed system would need an answer-verification step.
+
+\paragraph{A small local model can compete.} With a free 9B model on a free GPU, R2 answers 45.9\% of test questions correctly. FinanceBench reports roughly 19\% correct for GPT-4-Turbo with a shared vector store; because the grading procedures differ, this is context rather than a direct ranking.
+
+\section{Limitations}
+\begin{itemize}
+  \item \textbf{Small corpus.} Only the 84 reports referenced by the questions are indexed, which makes the company/year filter's task easier than in a deployment with many more companies.
+  \item \textbf{Retriever selection.} R2's retriever was chosen by Recall@5 on all 150 questions' gold pages (no model answers were involved), a mild selection on the test set; the 15-question dev set was too small to separate the options.
+  \item \textbf{Automatic grading.} Text answers are graded by an LLM judge that is not fully deterministic; no manual agreement check was carried out.
+  \item \textbf{Hand-added nicknames and years.} Four company nicknames were added after inspecting extraction misses, and forward-looking questions (``expected in FY2023'') can point the filter to the wrong year; this happened for one question.
+  \item \textbf{No ablation runs.} Component effects come from retrieval measurements and the R2 logs, not from full runs with each component removed.
+  \item \textbf{Parsing and size.} Plain-text parsing loses table structure, and the test set has 135 questions, so one question equals 0.7 percentage points.
+\end{itemize}
+
+\section{Conclusion and future work}
+Agentic RAG is worth its cost on financial question answering, especially for numeric questions: a fixed-graph agent with a company/year filter, corrective retrieval and a calculator nearly doubles the accuracy of standard dense RAG (45.9\% vs 25.9\%) for about $3.6\times$ the tokens, using only free, local models. Most of the gain comes from retrieving the right page; the simplest component, metadata filtering, helped most, and hybrid keyword--dense search did not help. Future work should add an answer-verification step to reduce wrong answers, use table-aware parsing, retrieve evidence from several pages for judgement questions, add a reranker, and run full ablations with larger models.
+
+\begin{thebibliography}{9}
+\bibitem{singh} A. Singh, A. Ehtesham, S. Kumar and T. T. Khoei. \emph{Agentic Retrieval-Augmented Generation: A Survey on Agentic RAG}. arXiv:2501.09136, 2025.
+\bibitem{financebench} P. Islam, A. Kannappan, D. Kiela, R. Qian, N. Scherrer and B. Vidgen. \emph{FinanceBench: A New Benchmark for Financial Question Answering}. arXiv:2311.11944, 2023.
+\bibitem{crag} S.-Q. Yan, J.-C. Gu, Y. Zhu and Z.-H. Ling. \emph{Corrective Retrieval Augmented Generation}. arXiv:2401.15884, 2024.
+\end{thebibliography}
+
+\end{document}
