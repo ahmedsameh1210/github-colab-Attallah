@@ -35,7 +35,7 @@ financebench_id_00563,novel-generated,refused
 financebench_id_00757,novel-generated,wrong
 financebench_id_00476,domain-relevant,correct
 financebench_id_00723,domain-relevant,wrong
-financebench_id_00720,domain-relevant,wrong
+financebench_id_00720,domain-relevant,correct
 financebench_id_01351,domain-relevant,wrong
 financebench_id_01964,novel-generated,wrong
 financebench_id_01981,novel-generated,correct
@@ -85,7 +85,7 @@ financebench_id_01484,novel-generated,wrong
 financebench_id_01488,novel-generated,correct
 financebench_id_01490,novel-generated,wrong
 financebench_id_01491,novel-generated,wrong
-financebench_id_01487,novel-generated,correct
+financebench_id_01487,novel-generated,wrong
 financebench_id_00299,novel-generated,wrong
 financebench_id_02119,novel-generated,wrong
 financebench_id_00206,domain-relevant,correct
